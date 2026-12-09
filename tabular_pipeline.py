@@ -43,6 +43,8 @@ _TABULAR_LGB_MODEL_NAME = "tabular_model.txt"
 _TABULAR_MODEL_PREFIX = "tabular_model_seed_"
 
 _EXTRACTOR_PROCESS_RECORD = None
+_EPOCH_SUMMARY_EXTRACTOR = None
+_INFERENCE_FEATURE_CACHE: Dict[tuple[str, bool], Dict[str, Dict[str, float]]] = {}
 
 
 def _xgb_n_jobs() -> int:
@@ -306,6 +308,21 @@ def _import_process_record():
     return _EXTRACTOR_PROCESS_RECORD
 
 
+def _import_epoch_summary_extractor():
+    """Lazily import the E4 raw-signal summary extractor."""
+    global _EPOCH_SUMMARY_EXTRACTOR
+    if _EPOCH_SUMMARY_EXTRACTOR is None:
+        import sys
+
+        scripts_dir = str(Path(__file__).resolve().parent / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from extract_epoch_features import extract_epoch_summary
+
+        _EPOCH_SUMMARY_EXTRACTOR = extract_epoch_summary
+    return _EPOCH_SUMMARY_EXTRACTOR
+
+
 def _compute_many(data_root: Path, rows: List[Dict[str, Any]], workers: int) -> Dict[str, Dict[str, float]]:
     """Extract 641-dim features on the fly for cache misses (raw EDF required)."""
     process_record = _import_process_record()
@@ -331,6 +348,62 @@ def _compute_many(data_root: Path, rows: List[Dict[str, Any]], workers: int) -> 
             key = _record_key(str(task[0]["BidsFolder"]), str(task[0]["SessionID"]))
             out[key] = dict(feat)
     return out
+
+
+def _extract_inference_features(task: tuple[dict, str, str, dict, bool]) -> tuple[str, dict]:
+    """Worker for batch cache-miss extraction during official inference."""
+    row, raw_path, ann_path, rename_rules, include_e4 = task
+    process_record = _import_process_record()
+    _rec, features, _meta = process_record((dict(row), raw_path, ann_path, rename_rules))
+    features = dict(features)
+    if include_e4:
+        extract_epoch_summary = _import_epoch_summary_extractor()
+        try:
+            features.update(extract_epoch_summary(raw_path, ann_path, rename_rules))
+        except Exception:
+            # Leave E4 columns absent; the primary component will raise and
+            # the existing component chain will use the spectral fallback.
+            pass
+    key = _record_key(str(row["BidsFolder"]), str(row["SessionID"]))
+    return key, features
+
+
+def _prefetch_inference_features(
+    data_folder: str,
+    rename_rules: dict,
+    workers: int,
+    include_e4: bool,
+) -> Dict[str, Dict[str, float]]:
+    """Batch-extract cache-miss features once, before per-record inference."""
+    import pandas as pd
+
+    root = Path(data_folder)
+    cache_key = (str(root.expanduser().resolve()), include_e4)
+    if cache_key in _INFERENCE_FEATURE_CACHE:
+        return _INFERENCE_FEATURE_CACHE[cache_key]
+    if not include_e4:
+        richer_key = (cache_key[0], True)
+        if richer_key in _INFERENCE_FEATURE_CACHE:
+            return _INFERENCE_FEATURE_CACHE[richer_key]
+    demographics = pd.read_csv(root / DEMOGRAPHICS_FILE)
+    tasks = []
+    for _, row in demographics.iterrows():
+        row_dict = row.to_dict()
+        base = f"{row['BidsFolder']}_ses-{row['SessionID']}"
+        raw_path = root / "physiological_data" / str(row["SiteID"]) / f"{base}.edf"
+        ann_path = root / "algorithmic_annotations" / str(row["SiteID"]) / f"{base}_caisr_annotations.edf"
+        if not raw_path.is_file():
+            continue
+        tasks.append((row_dict, str(raw_path), str(ann_path), rename_rules, include_e4))
+    if not tasks:
+        return {}
+    if workers > 1 and len(tasks) > 1:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            features = dict(pool.map(_extract_inference_features, tasks))
+    else:
+        features = dict(map(_extract_inference_features, tasks))
+    _INFERENCE_FEATURE_CACHE[cache_key] = features
+    return features
 
 
 def train_tabular(train_config: Any, model_folder: Path, verbose: bool) -> None:
@@ -506,6 +579,7 @@ def load_tabular_model(model_folder: Path, train_config: Any, verbose: bool) -> 
         "cache_frame": cache_frame,
         "cache_lookup": cache_lookup,
         "rename_rules": rename_rules,
+        "workers": int(tab.get("workers", 4)),
     }
 
 
@@ -529,15 +603,22 @@ def run_tabular_model(
     if idx is not None and tabular_payload["cache_frame"] is not None:
         feat = tabular_payload["cache_frame"].iloc[idx]
     else:
-        base = f"{bids}_ses-{session_id}"
-        raw_path = Path(data_folder) / "physiological_data" / site / f"{base}.edf"
-        ann_path = Path(data_folder) / "algorithmic_annotations" / site / f"{base}_caisr_annotations.edf"
-        if not raw_path.exists():
-            raise ValueError(f"tabular: no raw EDF for {bids} and cache miss")
-        process_record = _import_process_record()
-        _rec, feat_dict, _meta = process_record(
-            (dict(patient_data), str(raw_path), str(ann_path), tabular_payload["rename_rules"])
-        )
+        needs_e4 = any(str(column).startswith("eegsum_") for column in config["feature_list"])
+        feature_cache = tabular_payload.get("_inference_feature_cache")
+        if feature_cache is None:
+            feature_cache = _prefetch_inference_features(
+                data_folder,
+                tabular_payload["rename_rules"],
+                int(tabular_payload.get("workers", 4)),
+                needs_e4,
+            )
+            tabular_payload["_inference_feature_cache"] = feature_cache
+        key = _record_key(bids, session_id)
+        feat_dict = feature_cache.get(key)
+        if feat_dict is None:
+            raise ValueError(f"tabular: no extractable features for {bids} and cache miss")
+        if needs_e4 and not any(str(column).startswith("eegsum_") for column in feat_dict):
+            raise ValueError(f"tabular: E4 summary unavailable for {bids}")
         feat = pd.Series(feat_dict)
 
     x = assemble_record_features(feat, patient_data, config).to_frame().T

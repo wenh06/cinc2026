@@ -82,6 +82,50 @@ def feature_names() -> list[str]:
 EEG_FEATURE_NAMES = feature_names()
 EEG_METRIC_DIM = len(EEG_TARGETS) * 14
 TOTAL_FEATURE_DIM = len(EEG_FEATURE_NAMES) + 21
+SUMMARY_STATS = ("mean", "std", "q10", "q50", "q90", "iqr", "drift")
+
+
+def _summarize_values(values: np.ndarray, name: str) -> dict[str, float]:
+    valid = np.isfinite(values)
+    if not valid.any():
+        return {f"{name}_{stat}": np.nan for stat in SUMMARY_STATS}
+    x = np.asarray(values[valid], dtype=np.float64)
+    q10, q50, q90 = np.quantile(x, [0.10, 0.50, 0.90])
+    third = max(1, len(x) // 3)
+    return {
+        f"{name}_mean": float(np.mean(x)),
+        f"{name}_std": float(np.std(x)),
+        f"{name}_q10": float(q10),
+        f"{name}_q50": float(q50),
+        f"{name}_q90": float(q90),
+        f"{name}_iqr": float(q90 - q10),
+        f"{name}_drift": float(np.mean(x[-third:]) - np.mean(x[:third])),
+    }
+
+
+def summarize_sequence(
+    sequence: np.ndarray,
+    feature_names: list[str],
+) -> dict[str, float]:
+    """Create the exact distribution features used by the E4 GBDT models."""
+    if sequence.ndim != 2 or sequence.shape[1] != len(feature_names):
+        raise ValueError(f"invalid sequence shape: {sequence.shape} with {len(feature_names)} names")
+    eeg_end = next(
+        (i for i, name in enumerate(feature_names) if name.startswith("caisr_")),
+        len(feature_names),
+    )
+    availability_start = next(
+        (i for i, name in enumerate(feature_names) if name.endswith("_available")),
+        eeg_end,
+    )
+    output: dict[str, float] = {"n_epochs": float(len(sequence))}
+    for i in range(availability_start):
+        output.update(_summarize_values(sequence[:, i], f"eegsum_{feature_names[i]}"))
+    for i in range(availability_start, eeg_end):
+        output[f"eegavail_{feature_names[i]}_mean"] = float(np.nanmean(sequence[:, i]))
+    for i in range(eeg_end, len(feature_names)):
+        output.update(_summarize_values(sequence[:, i], f"caisrsum_{feature_names[i]}"))
+    return output
 
 
 def _epoch_matrix(signal: np.ndarray, fs: float, n_epochs: int) -> np.ndarray | None:
@@ -221,21 +265,42 @@ def _build_eeg_sequence(
     return output
 
 
-def extract_one(task: tuple[dict, str, str, dict]) -> dict:
-    row, raw_path, ann_path, rename_rules, output_path = task
+def extract_epoch_sequence(
+    raw_path: str,
+    ann_path: str,
+    rename_rules: dict,
+) -> tuple[np.ndarray, list[str]]:
+    """Extract one E4 sequence directly from raw PSG and CAISR annotations."""
     annotations = load_caisr(ann_path)
     if annotations is None:
         raise ValueError(f"cannot read CAISR annotations: {ann_path}")
     caisr = build_epoch_features(annotations, dtype=np.float32)
     if caisr.size == 0:
         raise ValueError(f"empty CAISR sequence: {ann_path}")
-
     eeg = _build_eeg_sequence(raw_path, len(caisr), rename_rules)
     sequence = np.concatenate([eeg, caisr], axis=1).astype(np.float32)
     if sequence.shape[1] != TOTAL_FEATURE_DIM:
         raise AssertionError(f"expected {TOTAL_FEATURE_DIM} features, got {sequence.shape}")
     if not np.isfinite(sequence[:, :EEG_METRIC_DIM]).any():
         raise ValueError(f"no finite EEG features: {raw_path}")
+    names = EEG_FEATURE_NAMES + [f"caisr_{i:02d}" for i in range(21)]
+    return sequence, names
+
+
+def extract_epoch_summary(
+    raw_path: str,
+    ann_path: str,
+    rename_rules: dict,
+) -> dict[str, float]:
+    """Extract the on-the-fly E4 summary used at Challenge inference."""
+    sequence, names = extract_epoch_sequence(raw_path, ann_path, rename_rules)
+    return summarize_sequence(sequence, names)
+
+
+def extract_one(task: tuple[dict, str, str, dict]) -> dict:
+    row, raw_path, ann_path, rename_rules, output_path = task
+    sequence, names = extract_epoch_sequence(raw_path, ann_path, rename_rules)
+    eeg = sequence[:, : len(EEG_FEATURE_NAMES)]
 
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -243,7 +308,7 @@ def extract_one(task: tuple[dict, str, str, dict]) -> dict:
     np.savez_compressed(
         temporary,
         features=sequence,
-        feature_names=np.asarray(EEG_FEATURE_NAMES + [f"caisr_{i:02d}" for i in range(21)]),
+        feature_names=np.asarray(names),
     )
     temporary.replace(output)
     return {

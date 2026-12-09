@@ -1,0 +1,32 @@
+{
+  "candidate": "e4_spec_xgb_10seed",
+  "feature_count": 978,
+  "training_records": 1090,
+  "training_seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "training_seconds": 172.93,
+  "supplementary_records": 20,
+  "finite_probabilities": 20,
+  "unique_probabilities": 20,
+  "primary_successes": 19,
+  "fallbacks": 1,
+  "fallback_reason": "missing CAISR annotations; spectral Entry-1 component used",
+  "sequential_seconds": 276.7,
+  "parallel_prefetch_seconds": 91.7,
+  "sequential_vs_parallel_max_abs_diff": 0.0,
+  "parallel_workers": 4,
+  "projected_seconds_for_1103_records": 5057.255,
+  "sequential_probability_sha256": "079b1b95ffc0140ea34afbbe1ed71e1bf9715a51414de2ae9a031ce3d41a6be6",
+  "parallel_probability_sha256": "079b1b95ffc0140ea34afbbe1ed71e1bf9715a51414de2ae9a031ce3d41a6be6",
+  "decision": "technical smoke passed; default Entry 1 unchanged; retained as Entry-2 candidate"
+}

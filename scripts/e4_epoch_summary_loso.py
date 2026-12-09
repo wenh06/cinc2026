@@ -32,6 +32,7 @@ if str(PROJECT_ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
 
 from e4_gbdt_loso import age_conditioned_auroc
+from extract_epoch_features import summarize_sequence
 
 SPECTRAL_CSV = PROJECT_ROOT / "data" / "spectral_features" / "features.csv"
 SEEDS = tuple(range(10))
@@ -50,51 +51,13 @@ XGB_PARAMS = {
     "eval_metric": "logloss",
     "n_jobs": 4,
 }
-STAT_BASES = ("mean", "std", "q10", "q50", "q90", "iqr", "drift")
-
-
-def _summary(values: np.ndarray, name: str) -> dict[str, float]:
-    valid = np.isfinite(values)
-    if not valid.any():
-        return {f"{name}_{stat}": np.nan for stat in STAT_BASES}
-    x = np.asarray(values[valid], dtype=np.float64)
-    q10, q50, q90 = np.quantile(x, [0.10, 0.50, 0.90])
-    third = max(1, len(x) // 3)
-    return {
-        f"{name}_mean": float(np.mean(x)),
-        f"{name}_std": float(np.std(x)),
-        f"{name}_q10": float(q10),
-        f"{name}_q50": float(q50),
-        f"{name}_q90": float(q90),
-        f"{name}_iqr": float(q90 - q10),
-        f"{name}_drift": float(np.mean(x[-third:]) - np.mean(x[:third])),
-    }
 
 
 def summarize_record(path: str) -> dict[str, float]:
     with np.load(path) as cache:
         sequence = cache["features"]
         feature_names = [str(name) for name in cache["feature_names"]]
-    if sequence.ndim != 2 or sequence.shape[1] != len(feature_names):
-        raise ValueError(f"invalid sequence shape at {path}: {sequence.shape}")
-
-    eeg_end = next(
-        (i for i, name in enumerate(feature_names) if name.startswith("caisr_")),
-        len(feature_names),
-    )
-    availability_start = next(
-        (i for i, name in enumerate(feature_names) if name.endswith("_available")),
-        eeg_end,
-    )
-    output: dict[str, float] = {"n_epochs": float(len(sequence))}
-    for i in range(availability_start):
-        prefix = "eegsum" if i < eeg_end and not feature_names[i].endswith("_available") else "eegavail"
-        output.update(_summary(sequence[:, i], f"{prefix}_{feature_names[i]}"))
-    for i in range(availability_start, eeg_end):
-        output[f"eegavail_{feature_names[i]}_mean"] = float(np.nanmean(sequence[:, i]))
-    for i in range(eeg_end, len(feature_names)):
-        output.update(_summary(sequence[:, i], f"caisrsum_{feature_names[i]}"))
-    return output
+    return summarize_sequence(sequence, feature_names)
 
 
 def build_summary(cache_dir: Path, out_dir: Path) -> pd.DataFrame:
