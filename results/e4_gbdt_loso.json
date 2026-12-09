@@ -1,0 +1,191 @@
+{
+  "protocol": {
+    "row_order": "BidsFolder",
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "site_windows": {
+      "I0002": [
+        2016,
+        2018
+      ],
+      "I0006": [
+        2011,
+        2016
+      ],
+      "S0001": [
+        2008,
+        2016
+      ]
+    },
+    "primary_window": [
+      "I0006",
+      "S0001"
+    ],
+    "xgb_params": {
+      "n_estimators": 500,
+      "learning_rate": 0.05,
+      "max_depth": 6,
+      "subsample": 0.8,
+      "colsample_bytree": 0.8,
+      "tree_method": "hist",
+      "eval_metric": "logloss",
+      "n_jobs": 4
+    }
+  },
+  "variants": {
+    "spec390": {
+      "feature_count": 390,
+      "sites": {
+        "I0002": {
+          "auroc_age_cond": 0.8333333333333334,
+          "age_matched_pairs": 18,
+          "records": 47,
+          "positives": 3
+        },
+        "I0006": {
+          "auroc_age_cond": 0.5707964601769911,
+          "age_matched_pairs": 226,
+          "records": 177,
+          "positives": 12
+        },
+        "S0001": {
+          "auroc_age_cond": 0.6455361859482304,
+          "age_matched_pairs": 3786,
+          "records": 783,
+          "positives": 43
+        }
+      },
+      "main_window": {
+        "auroc_age_cond": 0.6081663230626108,
+        "age_matched_pairs": 5810,
+        "records": 960,
+        "positives": 55,
+        "pooled_auroc_age_cond": 0.6273666092943201
+      },
+      "delta_vs_spec390": {
+        "main_window": 0.0,
+        "I0002": 0.0,
+        "I0006": 0.0,
+        "S0001": 0.0
+      }
+    },
+    "spec390_tp63": {
+      "feature_count": 453,
+      "sites": {
+        "I0002": {
+          "auroc_age_cond": 0.8333333333333334,
+          "age_matched_pairs": 18,
+          "records": 47,
+          "positives": 3
+        },
+        "I0006": {
+          "auroc_age_cond": 0.5221238938053098,
+          "age_matched_pairs": 226,
+          "records": 177,
+          "positives": 12
+        },
+        "S0001": {
+          "auroc_age_cond": 0.6362916006339144,
+          "age_matched_pairs": 3786,
+          "records": 783,
+          "positives": 43
+        }
+      },
+      "main_window": {
+        "auroc_age_cond": 0.5792077472196121,
+        "age_matched_pairs": 5810,
+        "records": 960,
+        "positives": 55,
+        "pooled_auroc_age_cond": 0.6141135972461274
+      },
+      "delta_vs_spec390": {
+        "main_window": -0.028958575842998657,
+        "I0002": 0.0,
+        "I0006": -0.04867256637168138,
+        "S0001": -0.009244585314315934
+      }
+    },
+    "tp63": {
+      "feature_count": 63,
+      "sites": {
+        "I0002": {
+          "auroc_age_cond": 0.7222222222222222,
+          "age_matched_pairs": 18,
+          "records": 47,
+          "positives": 3
+        },
+        "I0006": {
+          "auroc_age_cond": 0.39823008849557523,
+          "age_matched_pairs": 226,
+          "records": 177,
+          "positives": 12
+        },
+        "S0001": {
+          "auroc_age_cond": 0.49392498679344954,
+          "age_matched_pairs": 3786,
+          "records": 783,
+          "positives": 43
+        }
+      },
+      "main_window": {
+        "auroc_age_cond": 0.4460775376445124,
+        "age_matched_pairs": 5810,
+        "records": 960,
+        "positives": 55,
+        "pooled_auroc_age_cond": 0.4800344234079174
+      },
+      "delta_vs_spec390": {
+        "main_window": -0.16208878541809835,
+        "I0002": -0.11111111111111116,
+        "I0006": -0.17256637168141592,
+        "S0001": -0.15161119915478083
+      }
+    },
+    "full641": {
+      "feature_count": 641,
+      "sites": {
+        "I0002": {
+          "auroc_age_cond": 0.8888888888888888,
+          "age_matched_pairs": 18,
+          "records": 47,
+          "positives": 3
+        },
+        "I0006": {
+          "auroc_age_cond": 0.5486725663716814,
+          "age_matched_pairs": 226,
+          "records": 177,
+          "positives": 12
+        },
+        "S0001": {
+          "auroc_age_cond": 0.6323296354992076,
+          "age_matched_pairs": 3786,
+          "records": 783,
+          "positives": 43
+        }
+      },
+      "main_window": {
+        "auroc_age_cond": 0.5905011009354445,
+        "age_matched_pairs": 5810,
+        "records": 960,
+        "positives": 55,
+        "pooled_auroc_age_cond": 0.6177280550774527
+      },
+      "delta_vs_spec390": {
+        "main_window": -0.017665222127166258,
+        "I0002": 0.05555555555555547,
+        "I0006": -0.02212389380530977,
+        "S0001": -0.013206550449022747
+      }
+    }
+  }
+}

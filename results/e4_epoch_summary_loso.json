@@ -1,0 +1,204 @@
+{
+  "variants": {
+    "spec390": {
+      "feature_count": 390,
+      "main_window": 0.5977898605811812,
+      "sites": {
+        "I0002": {
+          "auroc_age_cond": 0.8823529411764706,
+          "age_matched_pairs": 17,
+          "records": 46,
+          "positives": 3
+        },
+        "I0006": {
+          "auroc_age_cond": 0.5585585585585585,
+          "age_matched_pairs": 222,
+          "records": 175,
+          "positives": 12
+        },
+        "S0001": {
+          "auroc_age_cond": 0.6370211626038039,
+          "age_matched_pairs": 3733,
+          "records": 773,
+          "positives": 43
+        }
+      },
+      "delta_vs_spec390": 0.0
+    },
+    "eeg_summary": {
+      "feature_count": 588,
+      "main_window": 0.6278335662209222,
+      "sites": {
+        "I0002": {
+          "auroc_age_cond": 0.6470588235294118,
+          "age_matched_pairs": 17,
+          "records": 46,
+          "positives": 3
+        },
+        "I0006": {
+          "auroc_age_cond": 0.6486486486486487,
+          "age_matched_pairs": 222,
+          "records": 175,
+          "positives": 12
+        },
+        "S0001": {
+          "auroc_age_cond": 0.6070184837931958,
+          "age_matched_pairs": 3733,
+          "records": 773,
+          "positives": 43
+        }
+      },
+      "delta_vs_spec390": 0.030043705639741014
+    },
+    "caisr_summary": {
+      "feature_count": 147,
+      "main_window": 0.43414168253439617,
+      "sites": {
+        "I0002": {
+          "auroc_age_cond": 0.8823529411764706,
+          "age_matched_pairs": 17,
+          "records": 46,
+          "positives": 3
+        },
+        "I0006": {
+          "auroc_age_cond": 0.38288288288288286,
+          "age_matched_pairs": 222,
+          "records": 175,
+          "positives": 12
+        },
+        "S0001": {
+          "auroc_age_cond": 0.4854004821859095,
+          "age_matched_pairs": 3733,
+          "records": 773,
+          "positives": 43
+        }
+      },
+      "delta_vs_spec390": -0.16364817804678505
+    },
+    "epoch_summary": {
+      "feature_count": 742,
+      "main_window": 0.6049894657582844,
+      "sites": {
+        "I0002": {
+          "auroc_age_cond": 0.6470588235294118,
+          "age_matched_pairs": 17,
+          "records": 46,
+          "positives": 3
+        },
+        "I0006": {
+          "auroc_age_cond": 0.6621621621621622,
+          "age_matched_pairs": 222,
+          "records": 175,
+          "positives": 12
+        },
+        "S0001": {
+          "auroc_age_cond": 0.5478167693544066,
+          "age_matched_pairs": 3733,
+          "records": 773,
+          "positives": 43
+        }
+      },
+      "delta_vs_spec390": 0.007199605177103163
+    },
+    "spec390_plus_eeg": {
+      "feature_count": 978,
+      "main_window": 0.6703524445956806,
+      "sites": {
+        "I0002": {
+          "auroc_age_cond": 0.8235294117647058,
+          "age_matched_pairs": 17,
+          "records": 46,
+          "positives": 3
+        },
+        "I0006": {
+          "auroc_age_cond": 0.6621621621621622,
+          "age_matched_pairs": 222,
+          "records": 175,
+          "positives": 12
+        },
+        "S0001": {
+          "auroc_age_cond": 0.678542727029199,
+          "age_matched_pairs": 3733,
+          "records": 773,
+          "positives": 43
+        }
+      },
+      "delta_vs_spec390": 0.07256258401449933
+    },
+    "spec390_plus_epoch": {
+      "feature_count": 1132,
+      "main_window": 0.6241966584854344,
+      "sites": {
+        "I0002": {
+          "auroc_age_cond": 0.8823529411764706,
+          "age_matched_pairs": 17,
+          "records": 46,
+          "positives": 3
+        },
+        "I0006": {
+          "auroc_age_cond": 0.6036036036036037,
+          "age_matched_pairs": 222,
+          "records": 175,
+          "positives": 12
+        },
+        "S0001": {
+          "auroc_age_cond": 0.644789713367265,
+          "age_matched_pairs": 3733,
+          "records": 773,
+          "positives": 43
+        }
+      },
+      "delta_vs_spec390": 0.026406797904253154
+    }
+  },
+  "records": 1090,
+  "positive_records": 84,
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "site_windows": {
+    "I0002": [
+      2016,
+      2018
+    ],
+    "I0006": [
+      2011,
+      2016
+    ],
+    "S0001": [
+      2008,
+      2016
+    ]
+  },
+  "xgb_params": {
+    "n_estimators": 500,
+    "learning_rate": 0.05,
+    "max_depth": 6,
+    "subsample": 0.8,
+    "colsample_bytree": 0.8,
+    "tree_method": "hist",
+    "eval_metric": "logloss",
+    "n_jobs": 4
+  },
+  "paired_bootstrap_spec390_plus_eeg": {
+    "comparison": "spec390_plus_eeg - spec390",
+    "replicates": 5000,
+    "observed_baseline": 0.5977898605811812,
+    "observed_candidate": 0.6703524445956806,
+    "observed_delta": 0.07256258401449933,
+    "delta_ci95": [
+      0.010606407305511266,
+      0.13751792832632392
+    ],
+    "probability_delta_gt_zero": 0.9898
+  }
+}

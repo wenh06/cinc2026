@@ -1,0 +1,51 @@
+{
+  "generated_at_utc": "2026-12-09T13:40:33.044993+00:00",
+  "source_data_root": "/Data1/wenh06/physionetchallenge2026data",
+  "cache_root": "/Data1/wenh06/cinc2026_e4/features",
+  "records": 1090,
+  "unique_record_keys": 1090,
+  "positives": 84,
+  "feature_dim": 111,
+  "eeg_features": 90,
+  "caisr_features": 21,
+  "total_epochs": 982119,
+  "epoch_min": 21,
+  "epoch_median": 911.0,
+  "epoch_max": 1369,
+  "available_derivations_counts": {
+    "2": 2,
+    "3": 1,
+    "4": 5,
+    "5": 3,
+    "6": 1079
+  },
+  "sites": {
+    "I0002": {
+      "records": 53,
+      "positives": 8,
+      "min_epochs": 92,
+      "median_epochs": 923.0,
+      "max_epochs": 1369
+    },
+    "I0006": {
+      "records": 190,
+      "positives": 20,
+      "min_epochs": 550,
+      "median_epochs": 836.5,
+      "max_epochs": 1291
+    },
+    "S0001": {
+      "records": 847,
+      "positives": 56,
+      "min_epochs": 21,
+      "median_epochs": 929.0,
+      "max_epochs": 1127
+    }
+  },
+  "all_npz_shapes_valid": true,
+  "invalid_files": [],
+  "cache_bytes": 331928126,
+  "record_meta_sha256": "095589749de7332d92501a58bcb1d98ab6d6c61c281f64f0218fe7799f2c472a",
+  "manifest_sha256": "11d0bd4fbd8456b264808ed02694025b8233d54a25bb92b422a6962968821cb7",
+  "failures_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+}

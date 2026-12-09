@@ -325,6 +325,10 @@ Usage plan: full 1,103-record cache on AutoDL 5090 (~4–8 h) → 1024-D latent 
 | **D2-LOSO** | 12-08 | ×10 seeds (XGB) | 390/453/641 | Canonical three-site LOSO: `spec` vs `spec+tp` vs full cache | — | — | I0006+S0001 **0.6082 / 0.5792 / 0.5905** | **0 / −0.0290 / −0.0177** | ❌ Existing temporal/coherence/HRV aggregate blocks do not improve main-window transfer. I0002 has only 18 age-matched pairs and is not used for selection. Retain the 390-dim Entry-1 feature set; the new six-derivation per-epoch cache is a separate E4 experiment. |
 | **E4-GBDT** | 12-09 | ×10 seeds (XGB) | 390/588/978 | New six-derivation epoch summaries, matched 1,090-record LOSO | — | — | I0006+S0001 **0.5978 / 0.6278 / 0.6704** | **0 / +0.0300 / +0.0726** | ✅ `spec+EEG summary` clears the gate; I0006 0.5586→0.6622 and S0001 0.6370→0.6785. Paired bootstrap 95% CI for the 978-dim gain: **[+0.0106, +0.1375]**. CAISR summaries are harmful (0.4341 alone; combined E4 drops to 0.6242). Advance to the sequence model with `spec+EEG` as the GBDT fallback. |
 
+Machine-readable artifacts: `results/e4_gbdt_loso.json`,
+`results/e4_epoch_summary_loso.json`, and `results/e4_epoch_cache_audit.json`.
+Large per-record caches and OOF tables remain on `/Data1`.
+
 **B-wave verdict (08-09)**: no intervention adopted — the sub3 config remains the best cross-site baseline; the CAISR-OOD mean shift is untargeted until the ComBat result.
 
 **C-wave verdict (08-09)**: the feature side is now exhausted (z-score / small pool / TTA / ComBat all ✗).  The drop is driven by the stage-prob shift + montage/hardware domain effect — outside the 21-dim feature space.  Surviving input-side option: **P3 raw spectral features** (delta power); surviving model-side options: multi-arch soft voting, proxy-based selection.
