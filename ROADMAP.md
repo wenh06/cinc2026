@@ -325,11 +325,13 @@ Usage plan: full 1,103-record cache on AutoDL 5090 (~4–8 h) → 1024-D latent 
 | **D2-LOSO** | 12-08 | ×10 seeds (XGB) | 390/453/641 | Canonical three-site LOSO: `spec` vs `spec+tp` vs full cache | — | — | I0006+S0001 **0.6082 / 0.5792 / 0.5905** | **0 / −0.0290 / −0.0177** | ❌ Existing temporal/coherence/HRV aggregate blocks do not improve main-window transfer. I0002 has only 18 age-matched pairs and is not used for selection. Retain the 390-dim model as the spectral fallback; the new six-derivation per-epoch cache is a separate E4 experiment. |
 | **E4-GBDT** | 12-09 | ×10 seeds (XGB) | 390/588/978 | New six-derivation epoch summaries, matched 1,090-record LOSO | — | — | I0006+S0001 **0.5978 / 0.6278 / 0.6704** | **0 / +0.0300 / +0.0726** | ✅ `spec+EEG summary` clears the gate; I0006 0.5586→0.6622 and S0001 0.6370→0.6785. Paired bootstrap 95% CI for the 978-dim gain: **[+0.0106, +0.1375]**. CAISR summaries are harmful (0.4341 alone; combined E4 drops to 0.6242). Advance to the sequence model with `spec+EEG` as the GBDT fallback. |
 | **E4-ENTRY** | 12-09 | ×10 seeds (XGB) | 978 | Official-style component-chain cache-miss smoke, 20 supplementary records | — | — | — | — | ✅ 20/20 finite; 19 used the E4 primary and one correctly fell back for missing CAISR. Four-worker batch prefetch reduced runtime from 276.7 s to 91.7 s and reproduced probabilities exactly (`max|Δp|=0`). Projected full-small-set runtime ≈84 min. Promote E4 to the default first entry; the spectral and sub5 models remain internal fallbacks. |
+| **E4-IMAGE** | 12-09 | clean build + official entry | 978 | Commit `d1cc105`; read-only/network-none/UID-12345 regression | — | — | — | — | ✅ Image `sha256:752e184ba72e…`, 11.34 GB. Build 408 s; official training 240 s produced 10+10+1 boosters. Cache-hit run: 1,090/1,090 finite unique probabilities. Unseen cache-miss run: 20/20 finite, 19 E4 primary + 1 spectral fallback, 89 s. |
 
 Machine-readable artifacts: `results/e4_gbdt_loso.json`,
 `results/e4_epoch_summary_loso.json`, `results/e4_epoch_cache_audit.json`, and
-`results/e4_entry_candidate_smoke.json`. Large per-record caches and OOF tables
-remain on `/Data1`.
+`results/e4_entry_candidate_smoke.json`; image regression evidence is in
+`results/e4_image_regression_d1cc105.json`. Large per-record caches and OOF
+tables remain on `/Data1`.
 
 **B-wave verdict (08-09)**: no intervention adopted — the sub3 config remains the best cross-site baseline; the CAISR-OOD mean shift is untargeted until the ComBat result.
 

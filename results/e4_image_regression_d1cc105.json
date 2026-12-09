@@ -1,0 +1,32 @@
+{
+  "entry": "E4 spec+EEG distribution model",
+  "tag": "cinc2026:entry1-e4-d1cc105",
+  "image_id": "sha256:752e184ba72e75400e1712342d2f2c8d11b064025646d2f1b1c1dd49d259e00d",
+  "image_size_bytes": 11335807253,
+  "build_sha": "d1cc105cb4a3ca178c190922e6719ae9f53fde98",
+  "dockerfile_sha256": "a8762ecbecc4d0285935815a5e6fb027bc996c16bd7b10e807ebefada045bdca",
+  "e4_feature_cache_sha256": "8cf8cb3a7304463ab9de7079ef8f98be13c1ec387e568816c5f2095031ef38e0",
+  "torch_ecg_commit": "d213733aa257017d512efa49a884e025f2285608",
+  "build_seconds": 408.32,
+  "preflight": "passed under --read-only --network none --user 12345:12345 HOME=/proc",
+  "train_seconds": 239.76,
+  "trained_components": {
+    "e4_spec_xgb_10seed": 10,
+    "spec_xgb_10seed": 10,
+    "sub5_tabular_xgb": 1
+  },
+  "cache_hit_records": 1090,
+  "cache_hit_finite_probabilities": 1090,
+  "cache_hit_unique_probabilities": 1090,
+  "cache_hit_output_sha256": "b29bb167eead56657fed15d6cdb78b62e5af95aa08107a62d4097c231cfaf736",
+  "cache_hit_seconds": 15.6,
+  "supplementary_cache_miss_records": 20,
+  "supplementary_finite_probabilities": 20,
+  "supplementary_unique_probabilities": 20,
+  "supplementary_primary_successes": 19,
+  "supplementary_fallbacks": 1,
+  "supplementary_fallback_reason": "missing CAISR annotations; spectral fallback used",
+  "supplementary_cache_miss_seconds": 89.27,
+  "supplementary_output_sha256": "25576037d0c3b778b7c06278ecc2ee73bb8807699b738efcb3890f558193d91b",
+  "decision": "clean build and official entry smoke passed; eligible for submission artifact review"
+}
