@@ -91,15 +91,16 @@ early October 2026.  The full submission history — configs, scores and commit 
 - [README.md](README.md): this file, serves as the documentation of the project.
 - [cfg.py](cfg.py): the configuration file for the whole project, including the D2 tabular entry
   (`TrainCfg.tabular`) and the model-component registry (`TrainCfg.components`; the default is the
-  `spec_xgb_10seed` probability ensemble with the original single-booster `sub5_tabular_xgb` as the
-  per-record fallback). Official tabular training is cache-only and restricted to the audited
-  1,103-row feature bank. The Phi configuration remains available for explicit experiments but is
-  not part of the default submission chain.
+  `e4_spec_xgb_10seed` probability ensemble, followed by the original `spec_xgb_10seed` and
+  single-booster `sub5_tabular_xgb` per-record fallbacks). Official tabular training is cache-only:
+  the E4 primary uses 1,090 audited rows with 978 features, while the spectral fallbacks retain the
+  1,103-row / 390-feature contract. The Phi configuration remains available for explicit experiments
+  but is not part of the default submission chain.
 - [const.py](const.py): constant definitions.
 - [Dockerfile](Dockerfile): docker file for building the docker image for submissions.  The image bakes the
-  vendored Philosopher's Stone source (`third_party/philosophers-stone/src`) and the D1 spectral feature cache
-  (`data/spectral_features`) directly from the repository — the build needs no `.git`, no MEGA and no
-  HuggingFace access for the default entry. The 2.4 GB Phi checkpoint is downloaded only when
+  vendored Philosopher's Stone source (`third_party/philosophers-stone/src`), the D1 spectral feature cache
+  (`data/spectral_features`) and the E4 entry cache (`data/e4_entry_features`) directly from the
+  repository — the build needs no `.git`, no MEGA and no HuggingFace access for the default entry. The 2.4 GB Phi checkpoint is downloaded only when
   `PHI_MODEL_DOWNLOAD=1`, from huggingface.co → hf-mirror.com → the baked MEGA link
   (`PHI_MEGA_URL`), with size + SHA-256 verification.
 - The official runtime may expose only the model and output directories as writable. Imports and
@@ -118,7 +119,7 @@ early October 2026.  The full submission history — configs, scores and commit 
   and the routing to the D2 tabular path when `TrainCfg.tabular.enable` is set.  With `TrainCfg.components` configured,
   each component trains into `model_folder/components/<name>/`, a manifest (`model_manifest.json`) drives loading, and
   `run_model` walks the components in priority order with per-record fallback (default:
-  10-seed spectral XGB → single-booster sub5 tabular XGB).
+  10-seed E4 spec+EEG XGB → 10-seed spectral XGB → single-booster sub5 tabular XGB).
 - [component_registry.py](component_registry.py): model-component registry — manifest format, per-type artifact names,
   component enumeration (priority-ordered) and the baked spectral-feature-cache resolution
   (`data/spectral_features`, vendored in the repository, no network at runtime).
@@ -129,7 +130,8 @@ early October 2026.  The full submission history — configs, scores and commit 
   fall through to the next component at run time.
 - [tabular_pipeline.py](tabular_pipeline.py): the D2 tabular submission path — 641-dim
   spectral/physiological feature bank, configurable multi-seed XGBoost/LightGBM artifacts and
-  probability averaging at inference. Official training is cache-only; on-the-fly extraction is
+  probability averaging at inference. E4 summaries are computed on demand and cache-miss features
+  are batch-prefetched once at inference. Official training is cache-only; on-the-fly extraction is
   reserved for explicit experiments or inference cache misses. Training rows are canonically
   sorted by `(BidsFolder, SessionID)`, because XGBoost row/column subsampling makes the fitted
   model depend on input order. The preflight and saved model config record the exact training
@@ -177,7 +179,8 @@ early October 2026.  The full submission history — configs, scores and commit 
 - [scripts](scripts): validation and submission-release scripts — the [LOSO split generator](scripts/make_loso_splits.py)
   and [verifier](scripts/verify_loso_splits.py) (including CAISR-availability in the data digest),
   [entry preflight](scripts/preflight_entry.py) (the same config/resolver as the official entry;
-  the 1,103-row / 390-feature contract applies only to release components, plus data/cache hashes),
+  component-specific 1,090/978 and 1,103/390 contracts apply only to release components, plus
+  data/cache hashes),
   [runtime-version audit](scripts/audit_runtime_versions.py) (records the torch-ecg and bib-lookup
   versions, resolved torch-ecg commit, CUDA visibility and build provenance),
   [host/container replay comparison](scripts/compare_entry_replay.py) (explicit labelled or

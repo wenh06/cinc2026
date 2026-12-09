@@ -7,7 +7,7 @@ coverage, canonical training-record hash, class balance, the 1,103-row /
 390-feature cache contract and the expected number of boosters.  It imports the
 same config builder and data-root resolver as ``team_code.train_model`` so the
 gate and real entry cannot choose different paths.  The exact row/feature
-contract belongs to the Entry-1 release components; the global training config
+contract belongs to the release components; the global training config
 remains permissive for exploratory runs.
 """
 
@@ -39,7 +39,7 @@ def main() -> None:
     parser.add_argument(
         "--expect-components",
         nargs="+",
-        default=["spec_xgb_10seed", "sub5_tabular_xgb"],
+        default=["e4_spec_xgb_10seed", "spec_xgb_10seed", "sub5_tabular_xgb"],
     )
     args = parser.parse_args()
 
@@ -58,6 +58,8 @@ def main() -> None:
             continue
         effective = component_config(config, component, ctype)
         summary = preflight_tabular(effective, verbose=True)
+        if name == "e4_spec_xgb_10seed" and summary["expected_boosters"] != 10:
+            raise SystemExit("e4_spec_xgb_10seed must produce exactly 10 boosters")
         if name == "spec_xgb_10seed" and summary["expected_boosters"] != 10:
             raise SystemExit("spec_xgb_10seed must produce exactly 10 boosters")
         if name == "sub5_tabular_xgb" and summary["expected_boosters"] != 1:

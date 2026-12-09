@@ -127,8 +127,8 @@ COPY ./ /challenge
 
 
 # ── Vendored third-party source and feature caches ────────────────────────────
-# third_party/philosophers-stone/src, data/spectral_features and
-# data/phi_cache are ordinary tracked files.  The official build context has
+# third_party/philosophers-stone/src, data/spectral_features,
+# data/e4_entry_features and data/phi_cache are ordinary tracked files.  The official build context has
 # no .git (git submodules fail there) and no guaranteed MEGA/HF access, so they
 # are baked into the image by the COPY above instead of being fetched at build
 # time.  The Phi checkpoint itself is still downloaded at build time

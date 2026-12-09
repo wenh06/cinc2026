@@ -649,12 +649,19 @@ def test_model_components() -> None:
     manifest = read_manifest(roundtrip_dir)
     assert [c["name"] for c in manifest["components"]] == ["first", "second"]
     assert [c["enable"] for c in manifest["components"]] == [True, False]
-    assert [c["name"] for c in TrainCfg.components] == ["spec_xgb_10seed", "sub5_tabular_xgb"]
+    assert [c["name"] for c in TrainCfg.components] == [
+        "e4_spec_xgb_10seed",
+        "spec_xgb_10seed",
+        "sub5_tabular_xgb",
+    ]
     assert TrainCfg.tabular.expected_training_rows == 0
     assert TrainCfg.tabular.expected_feature_count == 0
     release_cfg = component_config(TrainCfg, TrainCfg.components[0], "tabular")
-    assert release_cfg.tabular.expected_training_rows == 1103
-    assert release_cfg.tabular.expected_feature_count == 390
+    assert release_cfg.tabular.expected_training_rows == 1090
+    assert release_cfg.tabular.expected_feature_count == 978
+    spectral_cfg = component_config(TrainCfg, TrainCfg.components[1], "tabular")
+    assert spectral_cfg.tabular.expected_training_rows == 1103
+    assert spectral_cfg.tabular.expected_feature_count == 390
 
     # 2. end-to-end through team_code.train_model / load_model / run_model.
     # The CI raw subset has no Phi latents baked in (the mounted /challenge/data

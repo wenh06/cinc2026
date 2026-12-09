@@ -319,16 +319,33 @@ TrainCfg.phi = CFG(
 #   type     (str) — {"tabular", "crnn", "phi"}
 #   enable   (bool, True) — train/load this component
 #   priority (int, 0) — fallback order; lower runs first
-# The default registry is a 10-seed spec-XGB primary with the original single
-# sub5 tabular XGB as fallback.  `TrainCfg.tabular.enable` /
+# The default registry is the E4 spec+EEG primary with the original 10-seed
+# spectral XGB and single sub5 tabular XGB as fallbacks.  `TrainCfg.tabular.enable` /
 # `TrainCfg.phi.enable` are kept for the legacy no-components layout (see
 # team_code.train_model / load_model).
 TrainCfg.components = [
     CFG(
-        name="spec_xgb_10seed",
+        name="e4_spec_xgb_10seed",
         type="tabular",
         enable=True,
         priority=0,
+        tabular=CFG(
+            model="xgboost",
+            feature_groups=["spec", "eegsum"],
+            include_meta=False,
+            seeds=list(range(10)),
+            cache_only_training=True,
+            feature_cache=str(_BASE_DIR / "data" / "e4_entry_features" / "features.csv"),
+            expected_training_rows=1090,
+            expected_feature_count=978,
+            workers=4,
+        ),
+    ),
+    CFG(
+        name="spec_xgb_10seed",
+        type="tabular",
+        enable=True,
+        priority=1,
         tabular=CFG(
             model="xgboost",
             feature_groups=["spec"],
@@ -343,7 +360,7 @@ TrainCfg.components = [
         name="sub5_tabular_xgb",
         type="tabular",
         enable=True,
-        priority=1,
+        priority=2,
         tabular=CFG(
             model="xgboost",
             feature_groups=["spec"],

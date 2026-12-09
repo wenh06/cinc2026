@@ -1,0 +1,9 @@
+{
+  "records": 1090,
+  "base_feature_count": 390,
+  "e4_eeg_summary_count": 588,
+  "total_feature_count": 978,
+  "source_base_cache": "data/spectral_features/features.csv",
+  "source_e4_summary_sha256": "b7e59211b1f1023a612a9d0f55b37afc9054e84314955ea6ca6bc1998cedbdc6",
+  "features_sha256": "8cf8cb3a7304463ab9de7079ef8f98be13c1ec387e568816c5f2095031ef38e0"
+}
