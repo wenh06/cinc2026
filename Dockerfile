@@ -138,6 +138,8 @@ COPY ./ /challenge
 # ── Post-build environment check ─────────────────────────────────────────────
 RUN python scripts/audit_runtime_versions.py --json-out /challenge/runtime_versions.json
 RUN python post_docker_build.py
+RUN test -s /challenge/data/e4_entry_features/features.csv \
+    && test -s /challenge/data/e4_entry_features/manifest.json
 RUN du -sh $DATA_CACHE_DIR $TEST_DATA_CACHE_DIR $MODEL_CACHE_DIR
 RUN tree $MODEL_CACHE_DIR
 
