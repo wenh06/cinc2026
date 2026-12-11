@@ -20,6 +20,8 @@ __all__ = [
     "BaseCfg",
     "TrainCfg",
     "ModelCfg",
+    "E4_CRNN_PRESETS",
+    "E4_SCREEN_PRESETS",
     "sync_feature_config",
 ]
 
@@ -99,6 +101,16 @@ TrainCfg.flooding_level = 0  # no flooding regularisation by default
 # centre crop is used (see FastDataReader).  Set to None to always process the
 # full sequence.
 TrainCfg.max_seq_len = 768
+
+# E4 per-epoch cache settings.  The cache itself lives on the large data
+# volume; experiments pass its path explicitly to avoid a repository-local
+# default that will not exist on another machine.
+TrainCfg.e4_sequence = CFG(
+    feature_mode="eeg",
+    normalize=CFG(method="per_record_median_iqr", eps=1e-6, clip=10.0),
+    modality_dropout=0.1,
+    static_features_csv=None,
+)
 
 # sig_len: raw-signal compatibility knob kept for models/transformer.py
 # prototype.  Not used in the CAISR epoch-feature pipeline.
@@ -499,6 +511,42 @@ ModelCfg.epoch_crnn_resnetNC_BNse_L = _make_epoch_crnn("resnetNC_BNse_L", lstm_h
 ModelCfg.epoch_crnn_tresnetE_S = _make_epoch_crnn("tresnetE_S", lstm_hidden=[64], clf_hidden=[32])
 ModelCfg.epoch_crnn_tresnetE_M = _make_epoch_crnn("tresnetE_M", lstm_hidden=[128], clf_hidden=[64])
 ModelCfg.epoch_crnn_tresnetE_L = _make_epoch_crnn("tresnetE_L", lstm_hidden=[256], clf_hidden=[128])
+
+
+# ── Configurable per-epoch CRNN backbones for E4 ─────────────────────────────
+def _make_e4_crnn(cnn_name: str) -> CFG:
+    """Build the shared E4 CRNN shell with a selectable CNN backbone."""
+    cfg = deepcopy(ModelCfg.epoch_crnn_M)
+    cfg.caisr_feat_dim = 90
+    cfg.cnn.name = cnn_name
+    cfg.rnn.name = "lstm"
+    cfg.rnn.lstm.hidden_sizes = [128]
+    cfg.rnn.lstm.bidirectional = True
+    cfg.rnn.lstm.retseq = False
+    cfg.clf.out_channels = [64]
+    cfg.criterion = "BCEWithLogitsLoss"
+    cfg.binary_threshold = 0.5
+    cfg.dem_encoder.enable = False
+    cfg.night_features.enable = False
+    cfg.age_adv.enable = False
+    cfg.age_pairwise.enable = False
+    return cfg
+
+
+E4_CRNN_PRESETS = {
+    "resnetN_S": "e4_crnn_resnetN_S",
+    "resnetN_M": "e4_crnn_resnetN_M",
+    "resnetN_L": "e4_crnn_resnetN_L",
+    "multi_scopic_S": "e4_crnn_multi_scopic_S",
+    "multi_scopic_M": "e4_crnn_multi_scopic_M",
+    "multi_scopic_L": "e4_crnn_multi_scopic_L",
+    "xception_vanilla_S": "e4_crnn_xception_vanilla_S",
+    "xception_vanilla_M": "e4_crnn_xception_vanilla_M",
+    "xception_vanilla_L": "e4_crnn_xception_vanilla_L",
+}
+E4_SCREEN_PRESETS = ("resnetN_M", "multi_scopic_M", "xception_vanilla_M")
+for preset, config_name in E4_CRNN_PRESETS.items():
+    setattr(ModelCfg, config_name, _make_e4_crnn(preset))
 
 
 # ── Raw-signal prototype configs (NOT currently used) ────────────────────────

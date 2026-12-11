@@ -76,7 +76,9 @@ from data_reader import CINC2026
 __all__ = [
     "CINC2026Dataset",
     "FastDataReader",
+    "E4SequenceDataset",
     "collate_fn",
+    "e4_collate_fn",
     "build_epoch_features",
     "build_night_features",
     "normalize_epoch_features",
@@ -689,6 +691,277 @@ class FastDataReader(Dataset, ReprMixin):
 
 
 # ---------------------------------------------------------------------------
+# E4 per-epoch cache dataset
+# ---------------------------------------------------------------------------
+
+
+class E4SequenceDataset(Dataset, ReprMixin):
+    """Load cached E4 epoch features without touching raw PSG files.
+
+    The cache is produced by ``scripts/extract_epoch_features.py`` and contains
+    one ``(N_epochs, 111)`` NPZ array per record:
+
+    * ``0:84``: 6 EEG derivations x 14 continuous descriptors;
+    * ``84:90``: derivation availability indicators;
+    * ``90:111``: the 21-dimensional CAISR epoch block.
+
+    The default model input contains the 84 continuous EEG descriptors and the
+    6 availability indicators, for 90 channels total.  CAISR event features
+    are opt-in because the E4 summary experiment found them harmful for
+    cross-site transfer.
+    """
+
+    __name__ = "E4SequenceDataset"
+
+    _META_COLUMNS = {"record", "session", "site", "age", "label", "rec_year", "path"}
+
+    def __init__(
+        self,
+        cache_dir: Union[str, Path],
+        records: Optional[Sequence[str]] = None,
+        config: Optional[CFG] = None,
+        training: bool = True,
+    ) -> None:
+        super().__init__()
+        self.cache_dir = Path(cache_dir).expanduser().resolve()
+        self.metadata_path = self.cache_dir / "record_meta.csv"
+        if not self.metadata_path.is_file():
+            raise FileNotFoundError(f"E4 metadata not found: {self.metadata_path}")
+
+        self.config = CFG(deepcopy(TrainCfg))
+        if config is not None:
+            self.config.update(deepcopy(config))
+        self.training = bool(training)
+        self.feature_mode = str(self.config.get("feature_mode", "eeg"))
+        if self.feature_mode not in {"eeg", "eeg_caisr"}:
+            raise ValueError(f"unsupported E4 feature_mode: {self.feature_mode}")
+
+        self.max_seq_len = self.config.get("max_seq_len", 768)
+        if self.max_seq_len is not None:
+            self.max_seq_len = int(self.max_seq_len)
+            if self.max_seq_len <= 0:
+                raise ValueError("max_seq_len must be positive or None")
+
+        self.modality_dropout = float(self.config.get("modality_dropout", 0.0))
+        if not 0.0 <= self.modality_dropout < 1.0:
+            raise ValueError("modality_dropout must be in [0, 1)")
+        self._rng = np.random.default_rng(int(self.config.get("seed", 0)))
+
+        metadata = pd.read_csv(self.metadata_path)
+        missing_columns = self._META_COLUMNS.difference(metadata.columns)
+        if missing_columns:
+            raise ValueError(f"E4 metadata missing columns: {sorted(missing_columns)}")
+        if metadata["record"].duplicated().any():
+            duplicates = metadata.loc[metadata["record"].duplicated(), "record"].head().tolist()
+            raise ValueError(f"E4 metadata has duplicate records: {duplicates}")
+
+        metadata = metadata.sort_values("record").reset_index(drop=True)
+        if records is not None:
+            requested = list(map(str, records))
+            if len(set(requested)) != len(requested):
+                raise ValueError("records contains duplicate keys")
+            available = set(metadata["record"].astype(str))
+            missing = sorted(set(requested).difference(available))
+            if missing:
+                raise ValueError(f"{len(missing)} requested E4 records are absent: {missing[:10]}")
+            metadata = metadata.loc[metadata["record"].astype(str).isin(set(requested))].copy()
+        self.metadata = metadata.reset_index(drop=True)
+
+        self._feature_names: Optional[tuple[str, ...]] = None
+        self._eeg_continuous_indices: Optional[np.ndarray] = None
+        self._eeg_availability_indices: Optional[np.ndarray] = None
+        self._caisr_indices: Optional[np.ndarray] = None
+        self._derive_feature_groups()
+
+        static_csv = self.config.get("static_features_csv", None)
+        self._static_features: Optional[pd.DataFrame] = None
+        self._static_column_names: tuple[str, ...] = ()
+        if static_csv:
+            static_path = Path(static_csv).expanduser().resolve()
+            static_features = pd.read_csv(static_path, index_col=0)
+            static_features.index = static_features.index.astype(str)
+            if not static_features.index.is_unique:
+                raise ValueError(f"static E4 features contain duplicate records: {static_path}")
+            missing_static = sorted(set(self.metadata["record"].astype(str)).difference(static_features.index.astype(str)))
+            if missing_static:
+                raise ValueError(f"{len(missing_static)} E4 records lack static features: {missing_static[:10]}")
+            spec_columns = [column for column in static_features.columns if str(column).startswith("spec_")]
+            if not spec_columns:
+                raise ValueError(f"static E4 feature file has no spec_* columns: {static_path}")
+            self._static_features = static_features.loc[:, spec_columns]
+            self._static_column_names = tuple(map(str, spec_columns))
+
+        self._cache: Dict[str, Dict[str, np.ndarray]] = {}
+
+    def _derive_feature_groups(self) -> None:
+        """Resolve feature columns by name and validate the cached layout."""
+        first_path = Path(str(self.metadata.iloc[0]["path"])).expanduser().resolve()
+        with np.load(first_path, allow_pickle=False) as cached:
+            feature_names = tuple(map(str, cached["feature_names"]))
+            feature_dim = int(cached["features"].shape[1])
+        if len(feature_names) != feature_dim:
+            raise ValueError("E4 feature_names length does not match the cached feature dimension")
+
+        eeg_continuous = [
+            index for index, name in enumerate(feature_names) if name.startswith("eeg_") and not name.endswith("_available")
+        ]
+        eeg_availability = [
+            index for index, name in enumerate(feature_names) if name.startswith("eeg_") and name.endswith("_available")
+        ]
+        caisr = [index for index, name in enumerate(feature_names) if name.startswith("caisr_")]
+        if len(eeg_continuous) != 84 or len(eeg_availability) != 6 or len(caisr) != 21:
+            raise ValueError(
+                "unexpected E4 feature layout: "
+                f"continuous={len(eeg_continuous)}, availability={len(eeg_availability)}, caisr={len(caisr)}"
+            )
+
+        self._feature_names = feature_names
+        self._eeg_continuous_indices = np.asarray(eeg_continuous, dtype=np.int64)
+        self._eeg_availability_indices = np.asarray(eeg_availability, dtype=np.int64)
+        self._caisr_indices = np.asarray(caisr, dtype=np.int64)
+
+    def __len__(self) -> int:
+        return len(self.metadata)
+
+    def _load_cached_record(self, row: pd.Series) -> Dict[str, np.ndarray]:
+        record = str(row["record"])
+        if record in self._cache:
+            return self._cache[record]
+
+        path = Path(str(row["path"])).expanduser().resolve()
+        with np.load(path, allow_pickle=False) as cached:
+            feature_names = tuple(map(str, cached["feature_names"]))
+            if feature_names != self._feature_names:
+                raise ValueError(f"E4 feature layout differs for {record}: {path}")
+            raw = np.asarray(cached["features"], dtype=np.float32)
+
+        continuous = raw[:, self._eeg_continuous_indices].copy()
+        availability = raw[:, self._eeg_availability_indices] > 0
+        eeg_sequence = self._prepare_eeg(continuous, availability)
+        if self.feature_mode == "eeg_caisr":
+            epoch_features = np.concatenate([eeg_sequence, raw[:, self._caisr_indices]], axis=1)
+        else:
+            epoch_features = eeg_sequence
+
+        payload: Dict[str, np.ndarray] = {
+            "epoch_features": np.asarray(epoch_features, dtype=np.float32),
+            "stage_features": np.asarray(raw[:, :11], dtype=np.float32),
+        }
+        self._cache[record] = payload
+        return payload
+
+    def _prepare_eeg(self, continuous: np.ndarray, availability: np.ndarray) -> np.ndarray:
+        """Normalize continuous EEG descriptors and retain derivation masks."""
+        if continuous.shape[1] != 84:
+            raise ValueError(f"expected 84 continuous EEG features, got {continuous.shape[1]}")
+        values = continuous.reshape(len(continuous), 6, 14)
+        valid_masks = np.repeat(availability[:, :, None], 14, axis=2)
+
+        norm_cfg = self.config.get("normalize", None)
+        method = str(getattr(norm_cfg, "method", "none")) if norm_cfg is not None else "none"
+        output = np.zeros_like(values, dtype=np.float32)
+        if method == "per_record_median_iqr":
+            eps = float(getattr(norm_cfg, "eps", 1e-6))
+            clip = float(getattr(norm_cfg, "clip", 10.0))
+            for derivation in range(6):
+                for channel in range(14):
+                    series = values[:, derivation, channel]
+                    finite = valid_masks[:, derivation, channel] & np.isfinite(series)
+                    if finite.sum() < 2:
+                        continue
+                    finite_values = series[finite]
+                    center = float(np.median(finite_values))
+                    q25, q75 = np.quantile(finite_values, [0.25, 0.75])
+                    scale = max(float(q75 - q25), eps)
+                    normalized = np.zeros_like(series, dtype=np.float32)
+                    normalized[finite] = (finite_values - center) / scale
+                    output[:, derivation, channel] = np.clip(normalized, -clip, clip)
+        elif method in {"none", "per_record_zscore"}:
+            output[:] = np.where(valid_masks & np.isfinite(values), values, 0.0)
+            if method == "per_record_zscore":
+                for derivation in range(6):
+                    for channel in range(14):
+                        series = output[:, derivation, channel]
+                        finite = valid_masks[:, derivation, channel] & np.isfinite(series)
+                        if finite.sum() < 2:
+                            continue
+                        scale = max(float(series[finite].std()), 1e-6)
+                        output[finite, derivation, channel] = (series[finite] - series[finite].mean()) / scale
+        else:
+            raise ValueError(f"unsupported E4 normalization method: {method}")
+
+        flattened = output.reshape(len(output), 84)
+        return np.concatenate([flattened, availability.astype(np.float32)], axis=1)
+
+    def _apply_modality_dropout(self, epoch_features: np.ndarray) -> np.ndarray:
+        """Randomly blank complete EEG derivations during training."""
+        if not self.training or self.modality_dropout <= 0:
+            return epoch_features
+        output = epoch_features.copy()
+        availability = output[:, 84:90] > 0
+        available = availability.any(axis=0)
+        drop = (self._rng.random(6) < self.modality_dropout) & available
+        if drop.all() and available.any():
+            drop[int(np.flatnonzero(available)[0])] = False
+        if not drop.any():
+            return output
+        values = output[:, :84].reshape(len(output), 6, 14)
+        values[:, drop, :] = 0.0
+        output[:, :84] = values.reshape(len(output), 84)
+        output[:, 84:90][:, drop] = 0.0
+        return output
+
+    def __getitem__(self, index: int) -> Dict[str, Union[np.ndarray, np.integer, str, float]]:
+        row = self.metadata.iloc[int(index)]
+        cached = self._load_cached_record(row)
+        epoch_features = self._apply_modality_dropout(cached["epoch_features"])
+        stage_features = cached["stage_features"].copy()
+
+        n_epochs = len(epoch_features)
+        if self.max_seq_len is not None and n_epochs > self.max_seq_len:
+            if self.training:
+                start = int(self._rng.integers(0, n_epochs - self.max_seq_len + 1))
+            else:
+                start = (n_epochs - self.max_seq_len) // 2
+            epoch_features = epoch_features[start : start + self.max_seq_len]
+            stage_features = stage_features[start : start + self.max_seq_len]
+
+        record = str(row["record"])
+        result: Dict[str, Union[np.ndarray, np.integer, str, float]] = {
+            "epoch_features": np.asarray(epoch_features, dtype=np.float32),
+            "stage_features": np.asarray(stage_features, dtype=np.float32),
+            "demographics": np.asarray(
+                [float(row["age"]) / 100.0, 0.0, 0.5],
+                dtype=np.float32,
+            ),
+            "label": np.int64(row["label"]),
+            "n_epochs": np.int64(len(epoch_features)),
+            "record_id": record,
+            "session_id": str(row["session"]),
+            "site_id": str(row["site"]),
+            "record_year": float(row["rec_year"]),
+            "age": float(row["age"]),
+        }
+        if self._static_features is not None:
+            result["static_features"] = np.asarray(
+                self._static_features.loc[record].to_numpy(dtype=np.float32),
+                dtype=np.float32,
+            )
+        return result
+
+    @property
+    def feature_dim(self) -> int:
+        return 90 if self.feature_mode == "eeg" else 111
+
+    @property
+    def static_feature_dim(self) -> int:
+        return len(self._static_column_names) if self._static_features is not None else 0
+
+    def extra_repr_keys(self) -> List[str]:
+        return ["cache_dir", "feature_mode", "training"]
+
+
+# ---------------------------------------------------------------------------
 # Core feature builder
 # ---------------------------------------------------------------------------
 
@@ -1039,8 +1312,47 @@ def normalize_epoch_features(
 
 
 # ---------------------------------------------------------------------------
-# Collate function for variable-length sequences
+# Collate functions for variable-length sequences
 # ---------------------------------------------------------------------------
+
+
+def e4_collate_fn(
+    batch: List[Dict[str, Union[np.ndarray, np.integer, str, float]]],
+) -> Dict[str, Union[torch.Tensor, List[str], List[float]]]:
+    """Collate :class:`E4SequenceDataset` samples with padding masks."""
+    if not batch:
+        raise ValueError("cannot collate an empty E4 batch")
+
+    n_epochs_list = [int(item["n_epochs"]) for item in batch]
+    t_max = max(n_epochs_list)
+    feature_dim = int(batch[0]["epoch_features"].shape[-1])
+    stage_dim = int(batch[0]["stage_features"].shape[-1])
+    batch_size = len(batch)
+
+    epoch_features = np.zeros((batch_size, t_max, feature_dim), dtype=np.float32)
+    stage_features = np.zeros((batch_size, t_max, stage_dim), dtype=np.float32)
+    padding_mask = np.ones((batch_size, t_max), dtype=bool)
+    for row, n_epochs in enumerate(n_epochs_list):
+        epoch_features[row, :n_epochs] = batch[row]["epoch_features"]
+        stage_features[row, :n_epochs] = batch[row]["stage_features"]
+        padding_mask[row, :n_epochs] = False
+
+    result: Dict[str, Union[torch.Tensor, List[str], List[float]]] = {
+        "epoch_features": torch.from_numpy(epoch_features),
+        "stage_features": torch.from_numpy(stage_features),
+        "demographics": torch.from_numpy(np.stack([item["demographics"] for item in batch]).astype(np.float32)),
+        "label": torch.tensor([int(item["label"]) for item in batch], dtype=torch.int64),
+        "padding_mask": torch.from_numpy(padding_mask),
+        "n_epochs": torch.tensor(n_epochs_list, dtype=torch.int64),
+        "record_id": [str(item["record_id"]) for item in batch],
+        "session_id": [str(item["session_id"]) for item in batch],
+        "site_id": [str(item["site_id"]) for item in batch],
+        "record_year": [float(item["record_year"]) for item in batch],
+        "age": [float(item["age"]) for item in batch],
+    }
+    if "static_features" in batch[0]:
+        result["static_features"] = torch.from_numpy(np.stack([item["static_features"] for item in batch]).astype(np.float32))
+    return result
 
 
 def collate_fn(

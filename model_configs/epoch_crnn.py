@@ -69,6 +69,7 @@ already produces a fixed-size vector.
 from copy import deepcopy
 
 from torch_ecg.cfg import CFG
+from torch_ecg.model_configs.cnn.multi_scopic import multi_scopic
 from torch_ecg.model_configs.cnn.resnet import (
     resnet_block_basic,
     resnet_bottle_neck_B,
@@ -76,9 +77,21 @@ from torch_ecg.model_configs.cnn.resnet import (
     resnetN,
     tresnetF,
 )
+from torch_ecg.model_configs.cnn.xception import xception_vanilla
 from torch_ecg.model_configs.rnn import lstm
+from torch_ecg.utils.utils_nn import adjust_cnn_filter_lengths
 
 __all__ = ["EPOCH_CRNN_CONFIG"]
+
+EPOCH_CNN_FS = 1
+
+
+def _finalize_epoch_cnn_config(config: CFG) -> CFG:
+    """Normalize an epoch-scale CNN config through torch-ecg's fs helper."""
+    config = deepcopy(config)
+    config.fs = EPOCH_CNN_FS
+    return CFG(adjust_cnn_filter_lengths(config, fs=EPOCH_CNN_FS, ensure_odd=True))
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Shared stem / block settings for all epoch-scale ResNet variants
@@ -221,6 +234,81 @@ def _make_tresnetE_epoch(num_filters: list) -> CFG:
     return cfg
 
 
+def _make_multiscopic_epoch(size: str) -> CFG:
+    """Build an epoch-scale multi-scopic CNN config.
+
+    The original torch-ecg preset is designed for raw ECG samples.  This
+    adaptation keeps the parallel dilation branches but uses epoch-sized
+    kernels.  Each branch block uses the requested 9/19/39-epoch scales.
+    """
+    channel_widths = {
+        "S": [8, 16, 24],
+        "M": [16, 32, 48],
+        "L": [32, 64, 96],
+    }
+    if size not in channel_widths:
+        raise ValueError(f"unknown multi_scopic size: {size}")
+    cfg = deepcopy(multi_scopic)
+    cfg.filter_lengths = [
+        [9, 19, 39],
+        [9, 19, 39],
+        [9, 19, 39],
+    ]
+    cfg.num_filters = [
+        list(channel_widths[size]),
+        list(channel_widths[size]),
+        list(channel_widths[size]),
+    ]
+    cfg.subsample_lengths = [2, 2, 2]
+    cfg.dropouts = [
+        [0.0, 0.1, 0.0],
+        [0.0, 0.1, 0.0],
+        [0.0, 0.1, 0.0],
+    ]
+    cfg.block.subsample_mode = "max"
+    cfg.block.batch_norm = True
+    return _finalize_epoch_cnn_config(cfg)
+
+
+def _make_xception_epoch(size: str) -> CFG:
+    """Build an epoch-scale Xception config.
+
+    The stock config is sized for 500 Hz ECG waveforms.  This adaptation keeps
+    the normal/depthwise-separable residual structure and exposes S/M/L widths.
+    """
+    widths = {
+        "S": ([8, 16], [16, 32, 64], [64] * 4, [96, 128], [[64, 96]]),
+        "M": ([16, 32], [32, 64, 128], [128] * 4, [192, 256], [[128, 192]]),
+        "L": (
+            [24, 48],
+            [48, 96, 192],
+            [192] * 6,
+            [288, 384],
+            [[192, 288]],
+        ),
+    }
+    if size not in widths:
+        raise ValueError(f"unknown xception_vanilla size: {size}")
+    init_widths, entry_widths, middle_widths, final_widths, exit_widths = widths[size]
+    cfg = deepcopy(xception_vanilla)
+    cfg.entry_flow.init_num_filters = init_widths
+    cfg.entry_flow.init_filter_lengths = 5
+    cfg.entry_flow.init_subsample_lengths = [2, 1]
+    cfg.entry_flow.num_filters = entry_widths
+    cfg.entry_flow.filter_lengths = 3
+    cfg.entry_flow.subsample_lengths = 2
+    cfg.entry_flow.subsample_kernels = 3
+    cfg.middle_flow.num_filters = middle_widths
+    cfg.middle_flow.filter_lengths = 3
+    cfg.exit_flow.final_num_filters = final_widths
+    cfg.exit_flow.final_filter_lengths = 3
+    cfg.exit_flow.num_filters = exit_widths
+    cfg.exit_flow.filter_lengths = 3
+    cfg.exit_flow.subsample_lengths = 2
+    cfg.exit_flow.subsample_kernels = 3
+    return _finalize_epoch_cnn_config(cfg)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Base config — collects all available backbones + default RNN/attn/clf
 # ─────────────────────────────────────────────────────────────────────────────
@@ -231,23 +319,31 @@ EPOCH_CRNN_CONFIG = CFG()
 EPOCH_CRNN_CONFIG.cnn = CFG()
 EPOCH_CRNN_CONFIG.cnn.name = "resnetN_M"  # default
 
-EPOCH_CRNN_CONFIG.cnn.resnetN_S = _make_resnetN_epoch([16, 32, 64])
-EPOCH_CRNN_CONFIG.cnn.resnetN_M = _make_resnetN_epoch([32, 64, 128])
-EPOCH_CRNN_CONFIG.cnn.resnetN_L = _make_resnetN_epoch([64, 128, 256])
-EPOCH_CRNN_CONFIG.cnn.resnetNS_M = _make_resnetNS_epoch([32, 64, 128])
-EPOCH_CRNN_CONFIG.cnn.resnetNB_M = _make_resnetN_epoch([32, 64, 128], building_block="bottleneck")
+EPOCH_CRNN_CONFIG.cnn.resnetN_S = _finalize_epoch_cnn_config(_make_resnetN_epoch([16, 32, 64]))
+EPOCH_CRNN_CONFIG.cnn.resnetN_M = _finalize_epoch_cnn_config(_make_resnetN_epoch([32, 64, 128]))
+EPOCH_CRNN_CONFIG.cnn.resnetN_L = _finalize_epoch_cnn_config(_make_resnetN_epoch([64, 128, 256]))
+EPOCH_CRNN_CONFIG.cnn.resnetNS_M = _finalize_epoch_cnn_config(_make_resnetNS_epoch([32, 64, 128]))
+EPOCH_CRNN_CONFIG.cnn.resnetNB_M = _finalize_epoch_cnn_config(_make_resnetN_epoch([32, 64, 128], building_block="bottleneck"))
 
 # 4-stage bottleneck+SE backbone (Nature-Comm style, epoch-adapted)
 # CNN output channels = num_filters[-1] * 4 (bottleneck expansion)
-EPOCH_CRNN_CONFIG.cnn.resnetNC_BNse_S = _make_resnetNC_BNse_epoch([16, 32, 48, 64])
-EPOCH_CRNN_CONFIG.cnn.resnetNC_BNse_M = _make_resnetNC_BNse_epoch([32, 64, 96, 128])
-EPOCH_CRNN_CONFIG.cnn.resnetNC_BNse_L = _make_resnetNC_BNse_epoch([48, 96, 192, 256])
+EPOCH_CRNN_CONFIG.cnn.resnetNC_BNse_S = _finalize_epoch_cnn_config(_make_resnetNC_BNse_epoch([16, 32, 48, 64]))
+EPOCH_CRNN_CONFIG.cnn.resnetNC_BNse_M = _finalize_epoch_cnn_config(_make_resnetNC_BNse_epoch([32, 64, 96, 128]))
+EPOCH_CRNN_CONFIG.cnn.resnetNC_BNse_L = _finalize_epoch_cnn_config(_make_resnetNC_BNse_epoch([48, 96, 192, 256]))
 
 # 4-stage TResNet-style backbone (epoch-adapted, mixed basic+bottleneck+SE)
 # CNN output channels = num_filters[-1] * 4 (last two stages are bottleneck)
-EPOCH_CRNN_CONFIG.cnn.tresnetE_S = _make_tresnetE_epoch([16, 32, 64, 128])
-EPOCH_CRNN_CONFIG.cnn.tresnetE_M = _make_tresnetE_epoch([32, 64, 128, 256])
-EPOCH_CRNN_CONFIG.cnn.tresnetE_L = _make_tresnetE_epoch([48, 96, 192, 384])
+EPOCH_CRNN_CONFIG.cnn.tresnetE_S = _finalize_epoch_cnn_config(_make_tresnetE_epoch([16, 32, 64, 128]))
+EPOCH_CRNN_CONFIG.cnn.tresnetE_M = _finalize_epoch_cnn_config(_make_tresnetE_epoch([32, 64, 128, 256]))
+EPOCH_CRNN_CONFIG.cnn.tresnetE_L = _finalize_epoch_cnn_config(_make_tresnetE_epoch([48, 96, 192, 384]))
+
+# torch-ecg backbones adapted to epoch units
+EPOCH_CRNN_CONFIG.cnn.multi_scopic_S = _make_multiscopic_epoch("S")
+EPOCH_CRNN_CONFIG.cnn.multi_scopic_M = _make_multiscopic_epoch("M")
+EPOCH_CRNN_CONFIG.cnn.multi_scopic_L = _make_multiscopic_epoch("L")
+EPOCH_CRNN_CONFIG.cnn.xception_vanilla_S = _make_xception_epoch("S")
+EPOCH_CRNN_CONFIG.cnn.xception_vanilla_M = _make_xception_epoch("M")
+EPOCH_CRNN_CONFIG.cnn.xception_vanilla_L = _make_xception_epoch("L")
 
 # ── RNN ───────────────────────────────────────────────────────────────────────
 EPOCH_CRNN_CONFIG.rnn = CFG()
